@@ -8,28 +8,32 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
-      - name: DNS
+      - name: Build CA bundle with missing intermediate
         shell: bash
         run: |
-          for h in picaapi.picacomic.com www.asjmapihost.cc 18comic.vip; do
-            echo "== $h"
-            getent hosts "$h" || echo "NO_RESOLVE"
+          set -e
+          openssl s_client -connect www.asjmapihost.cc:443 -servername www.asjmapihost.cc </dev/null 2>/dev/null | openssl x509 -outform PEM > leaf.pem
+          echo "--- leaf ---"
+          openssl x509 -in leaf.pem -noout -subject -issuer
+          aia=$(openssl x509 -in leaf.pem -noout -ext authorityInfoAccess | grep -o 'URI:[^ ]*' | head -1 | cut -d: -f2-)
+          echo "AIA=$aia"
+          curl -sSL -m 25 "$aia" -o inter.der
+          openssl x509 -inform DER -in inter.der -out inter.pem
+          echo "--- intermediate ---"
+          openssl x509 -in inter.pem -noout -subject -issuer
+          cat /etc/ssl/certs/ca-certificates.crt inter.pem > bundle.pem
+          echo "bundle bytes: $(wc -c < bundle.pem)"
+
+      - name: Probe config endpoint with fixed chain
+        shell: bash
+        run: |
+          curl -sS -m 25 --cacert bundle.pem -o body.txt -w "HTTP=%{http_code}\n" "https://www.asjmapihost.cc/setting?key=0b931a6f4b5ccc3f8d870839d07ae7b2&view_mode=null&view_mode_debug=1" || echo "CURL_FAIL"
+          echo "--- body (first 600) ---"
+          head -c 600 body.txt || true
+
+      - name: picaapi retry stability
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5; do
+            curl -sS -m 12 -o /dev/null -w "try$i http=%{http_code} ip=%{remote_ip} t=%{time_total}\n" "https://picaapi.picacomic.com/" || echo "try$i FAIL exit=$?"
           done
-
-      - name: HTTPS probes
-        shell: bash
-        run: |
-          for u in "https://picaapi.picacomic.com/" "https://18comic.vip/" "https://www.asjmapihost.cc/setting?key=0b931a6f4b5ccc3f8d870839d07ae7b2"; do
-            echo "== $u"
-            curl -sS -m 25 -o /dev/null -w "http=%{http_code} ip=%{remote_ip} time=%{time_total}\n" "$u" || echo "CURL_FAIL exit=$?"
-          done
-
-      - name: TLS chain asjmapihost
-        shell: bash
-        run: |
-          echo | timeout 25 openssl s_client -connect www.asjmapihost.cc:443 -servername www.asjmapihost.cc -showcerts 2>&1 | grep -E "depth=|verify|subject=|issuer=|BEGIN CERT|Verify return|CONNECTED" | head -40 || echo "OPENSSL_FAIL"
-
-      - name: TLS chain 18comic
-        shell: bash
-        run: |
-          echo | timeout 25 openssl s_client -connect 18comic.vip:443 -servername 18comic.vip 2>&1 | grep -E "Verify return|subject=|issuer=" | head -10 || echo "OPENSSL_FAIL"
