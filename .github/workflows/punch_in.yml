@@ -14,12 +14,33 @@ jobs:
   punch_in:
     # ubuntu-20.04 已于 2025-04-15 下线，必须换新镜像
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       ACCOUNTS: ${{ secrets.ACCOUNTS }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Fix TLS chain for config host
+        shell: bash
+        run: |
+          set +e
+          host=www.asjmapihost.cc
+          getent hosts $host >/dev/null || exit 0
+          echo | openssl s_client -connect $host:443 -servername $host 2>/dev/null | openssl x509 -outform PEM > leaf.pem
+          [ -s leaf.pem ] || exit 0
+          aia=$(openssl x509 -in leaf.pem -noout -ext authorityInfoAccess 2>/dev/null | grep -o 'URI:[^ ]*' | head -1 | cut -d: -f2-)
+          echo "AIA=$aia"
+          [ -n "$aia" ] || exit 0
+          curl -sSL -m 20 "$aia" -o inter.der
+          openssl x509 -inform DER -in inter.der -out inter.pem 2>/dev/null
+          if [ -s inter.pem ]; then
+            openssl x509 -in inter.pem -noout -subject -issuer
+            cat /etc/ssl/certs/ca-certificates.crt inter.pem > bundle.pem
+            echo "SSL_CERT_FILE=$PWD/bundle.pem" >> $GITHUB_ENV
+            echo "已注入中间证书: $PWD/bundle.pem"
+          fi
+          exit 0
 
       - name: Show accounts count
         shell: bash
