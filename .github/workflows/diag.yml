@@ -6,34 +6,18 @@ on:
 jobs:
   diag:
     runs-on: ubuntu-22.04
-    timeout-minutes: 10
-    env:
-      CFG_URL: "https://www.asjmapihost.cc/setting?key=0b931a6f4b5ccc3f8d870839d07ae7b2&view_mode=null&view_mode_debug=1"
+    timeout-minutes: 8
     steps:
-      - name: Multi-variant probe
+      - name: Fetch config body
         shell: bash
         run: |
           set +e
-          probe() {
-            desc="$1"; shift
-            code=$(curl -k -sS -m 20 -o out.txt -w "%{http_code}" "$@" "$CFG_URL" 2>/dev/null)
-            [ -z "$code" ] && code="ERR"
-            echo "[$desc] http=$code"
-            if [ -f out.txt ]; then head -c 200 out.txt; echo; fi
-            rm -f out.txt
-            echo "---"
-          }
-          probe "h2-default"
-          probe "h1.1-plain" --http1.1
-          probe "h1.1-browserUA" --http1.1 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-          probe "h1.1-appUA" --http1.1 -A "Mozilla/5.0 (Linux; Android 11; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/96.0.4664.104 Mobile Safari/537.36"
-          exit 0
-
-      - name: 18comic.vip with browser UA
-        shell: bash
-        run: |
-          set +e
-          code=$(curl -k -sS -m 20 -o jm.txt -w "%{http_code}" -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" "https://18comic.vip/")
-          echo "18comic http=$code"
-          [ -f jm.txt ] && head -c 200 jm.txt
+          URL="https://www.asjmapihost.cc/setting?key=0b931a6f4b5ccc3f8d870839d07ae7b2&view_mode=null&view_mode_debug=1"
+          curl -k -sSL -m 25 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" \
+            -o body.html -w "http=%{http_code} type=%{content_type} size=%{size_download}\n" "$URL"
+          echo "--- 前 500 字节 ---"
+          head -c 500 body.html
+          echo
+          echo "--- title ---"
+          grep -o -i "<title>[^<]*</title>" body.html | head -3
           exit 0
