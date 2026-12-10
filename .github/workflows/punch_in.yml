@@ -2,16 +2,36 @@ name: Punch In
 
 on:
   schedule:
-    - cron: 55 13 * * *
+    # UTC 13:55 = 北京时间 21:55，每天一次
+    - cron: "55 13 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: punch-in
+  cancel-in-progress: false
 
 jobs:
   punch_in:
-    runs-on: ubuntu-20.04
+    # ubuntu-20.04 已于 2025-04-15 下线，必须换新镜像
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
     env:
       ACCOUNTS: ${{ secrets.ACCOUNTS }}
     steps:
-      - name: "checkout"
-        uses: actions/checkout@v1
-      - name: "Punch in"
-        run: ./punch_in
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show accounts count
+        shell: bash
+        run: |
+          echo "ACCOUNTS 长度: ${#ACCOUNTS}"
+          if [ -z "$ACCOUNTS" ]; then
+            echo "::error::未配置 ACCOUNTS 密钥"
+            exit 1
+          fi
+
+      - name: Punch in
+        shell: bash
+        run: |
+          chmod +x ./punch_in
+          ./punch_in
